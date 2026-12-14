@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NexLink Pro v8.68 - Harvester Force-Scan</title>
+    <title>NexLink Pro v8.69 - Harvester Force-Scan</title>
     <style>
         body { font-family: -apple-system, sans-serif; background: #0f172a; color: #f8fafc; padding: 15px; margin: 0; }
         .container { max-width: 500px; margin: auto; }
@@ -38,7 +38,7 @@
 <body>
 
 <div class="container">
-    <h2 style="text-align:center; color: #38bdf8; margin: 10px 0;">NexLink Pro v8.68</h2>
+    <h2 style="text-align:center; color: #38bdf8; margin: 10px 0;">NexLink Pro v8.69</h2>
     <button id="connectBtn">YHDISTÄ JA LUE DIAGNOSTIIKKA</button>
 
     <div class="grid">
@@ -146,6 +146,7 @@
     let needsLambdaTest = false;
     let lambdaValues = [];
     let connectionFailed = false;
+    let officialObfcm0917Found = false;
 
     let supportedPIDs = new Set();
     let supportedInfoTypes = new Set();
@@ -533,15 +534,19 @@
 
         if (updateMaxUI('val-obfcm-dist-off', parseObfcmPayload(data, ["41 A5", "62 F4 A5"], 0.1, 2000000), 'km', 1)) isHybrid = true;
         
-        let d_a6 = parseObfcmPayload(data, ["41 A6", "62 F4 A6"], 0.1, 2000000);
-        if (d_a6 !== null) {
-            let el = document.getElementById('val-obfcm-dist');
-            let cur = parseFloat(el.innerText);
-            if (isNaN(cur) || d_a6 > cur) el.innerText = d_a6.toFixed(1) + " km";
+        // V8.69 KORJAUS: Käytetään 01 A6:ta vain varalla, jos virallista OBFCM-taulukkoa (09 17) ei ole löytynyt
+        if (!officialObfcm0917Found) {
+            let d_a6 = parseObfcmPayload(data, ["41 A6", "62 F4 A6"], 0.1, 2000000);
+            if (d_a6 !== null) {
+                let el = document.getElementById('val-obfcm-dist');
+                let cur = parseFloat(el.innerText);
+                if (isNaN(cur) || d_a6 > cur) el.innerText = d_a6.toFixed(1) + " km";
+            }
         }
         
         updateMaxUI('val-obfcm-fuel', parseObfcmPayload(data, ["41 A7", "62 F4 A7", "41 E1", "62 F4 E1", "41 F8", "62 F4 F8"], 0.01, 500000), 'L', 2);
         
+        // Virallinen Service 09 17 OBFCM-taulukko (ohittaa nollauksen jälkeenkin 01 A6 -mittarilukeman)
         if (data.includes("49 17")) {
             let tokens = data.replace(/0917/g, '').split(/\s+/);
             let hexBytes = tokens.filter(t => /^[0-9A-F]{2}$/i.test(t));
@@ -553,14 +558,15 @@
                     if (distHex && distHex !== "FFFFFFFF") {
                         let dist = parseInt(distHex, 16) * 0.1;
                         if (dist >= 0) {
-                            let el = document.getElementById('val-obfcm-dist');
-                            let cur = parseFloat(el.innerText);
-                            if (isNaN(cur) || dist > cur) el.innerText = dist.toFixed(1) + " km";
+                            officialObfcm0917Found = true;
+                            document.getElementById('val-obfcm-dist').innerText = dist.toFixed(1) + " km";
                         }
                     }
                     if (fuelHex && fuelHex !== "FFFFFFFF") {
                         let fuel = parseInt(fuelHex, 16) * 0.01;
-                        if (fuel >= 0) updateMaxUI('val-obfcm-fuel', fuel, 'L', 2);
+                        if (fuel >= 0) {
+                            document.getElementById('val-obfcm-fuel').innerText = fuel.toFixed(2) + " L";
+                        }
                     }
                 }
             }
@@ -596,7 +602,6 @@
             }
         }
 
-        // V8.68 KORJAUS: OBFCM Grid Energy (09 1C) - Tarkistetaan koko 1C-taulukon kaikki sallitut arvolohkot, jotta myös Lifetime löytyy (kuten Kiassa)
         if (data.includes("49 1C")) {
             let tokens = data.replace(/091C/g, '').split(/\s+/);
             let hexBytes = tokens.filter(t => /^[0-9A-F]{2}$/i.test(t));
@@ -737,6 +742,7 @@
         supportedPIDs.clear();
         supportedInfoTypes.clear();
         connectionFailed = false; 
+        officialObfcm0917Found = false;
         
         document.getElementById('dtc-desc-container').style.display = 'none';
         lambdaIntegrationOk = false;
